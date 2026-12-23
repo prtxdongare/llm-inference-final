@@ -1,10 +1,11 @@
 # Build artifacts
-inference/gpt2
+inference/gpt2-engine
 inference/*.o
 *.out
 
 # Python
 modelLoader/.venv/
+inference/.venv/
 __pycache__/
 *.pyc
 .Python

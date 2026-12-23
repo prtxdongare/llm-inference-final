@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from tokenizers import Tokenizer
+from tokenizers.decoders import DecodeStream
+
+
+DIRECTORY = Path(__file__).resolve().parent
+CONTEXT_LENGTH = 1024
+
+
+def generate(engine, tokenizer, ids, tokens):
+    request = {"ids": ids, "tokens": min(tokens, CONTEXT_LENGTH)}
+    print(json.dumps(request), file=engine.stdin, flush=True)
+    decoder = DecodeStream(skip_special_tokens=False)
+    generated = []
+    emitted = 0
+
+    for line in engine.stdout:
+        message = json.loads(line)
+        if message.get("done"):
+            tail = tokenizer.decode(generated, skip_special_tokens=False)[emitted:]
+            if tail:
+                yield tail
+            return
+        if "error" in message:
+            raise RuntimeError(message["error"])
+
+        token_id = message["id"]
+        generated.append(token_id)
+        chunk = decoder.step(tokenizer, token_id)
+        if chunk:
+            emitted += len(chunk)
+            yield chunk
+
+    raise RuntimeError("The GPT-2 engine stopped before finishing generation.")
+
+
+def run_terminal(engine, tokenizer):
+    while True:
+        try:
+            prompt = input("prompt (empty to quit): ")
+            if not prompt:
+                return
+            tokens = int(input("num tokens: "))
+            if tokens <= 0:
+                raise ValueError
+        except EOFError:
+            return
+        except ValueError:
+            print("need a positive token count", file=sys.stderr)
+            continue
+
+        ids = tokenizer.encode(prompt, add_special_tokens=False).ids
+        print(tokenizer.decode(ids, skip_special_tokens=False), end="", flush=True)
+        if 0 < len(ids) < CONTEXT_LENGTH:
+            for text in generate(engine, tokenizer, ids, tokens):
+                print(text, end="", flush=True)
+        print("\n")
+
+
+def main():
+    tokenizer_path = DIRECTORY.parent / "weights" / "tokenizer" / "tokenizer.json"
+    tokenizer = Tokenizer.from_file(str(tokenizer_path))
+    with subprocess.Popen(
+        [DIRECTORY / "gpt2-engine"],
+        cwd=DIRECTORY,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    ) as engine:
+        ready = engine.stdout.readline()
+        if not ready or not json.loads(ready).get("ready"):
+            raise RuntimeError("The GPT-2 engine failed to start.")
+        run_terminal(engine, tokenizer)
+
+
+if __name__ == "__main__":
+    main()

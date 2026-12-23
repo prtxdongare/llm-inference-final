@@ -1,48 +1,28 @@
-# gpt2LiveStream
+# GPT-2 in the terminal
 
-CPU-only GPT-2 inference in C++20. Loads Hugging Face `gpt2` weights from plain text dumps, runs the full transformer stack (layer norm, multi-head causal attention, MLP/GELU, tied LM head), and samples with top-k.
+Enter a prompt and GPT-2 will continue it. The model runs on the CPU, and Python handles tokenization.
 
-## Layout
+## Run
 
-| Path | Purpose |
-|------|---------|
-| `inference/` | C++ inference (`main.cc`) |
-| `modelLoader/` | Export HF GPT-2 weights + tokenizer to `weights/` |
-| `weights/` | Parameter `.txt` dumps + GPT-2 tokenizer (weight dumps are gitignored) |
+From the project folder:
 
-## Prerequisites
-
-- g++ with C++20 support
-- Python 3 + `transformers` / `torch` (only to export weights)
-
-## 1. Export weights
-
-```bash
-cd modelLoader
-python -m venv .venv
-source .venv/bin/activate
-pip install torch transformers
-python main.py
+```sh
+inference/.venv/bin/python inference/gpt2
 ```
 
-This writes `../weights/transformer.*.txt` and saves the tokenizer under `weights/tokenizer/`.
+Enter your prompt and the number of new tokens you want. Submit an empty prompt to quit.
 
-## 2. Build & run
+## First-time setup
 
-```bash
-cd inference
-g++ -std=c++20 -O3 -o gpt2 main.cc -I.
-./gpt2
+Install Python 3.12 or newer, a C++20 compiler, and `uv`. Then run these commands from the project folder:
+
+```sh
+python3 -m venv inference/.venv
+inference/.venv/bin/python -m pip install -r inference/requirements.txt
+c++ -std=c++20 -O3 inference/main.cc -o inference/gpt2-engine
+(cd modelLoader && uv run --locked --python 3.12 python main.py)
 ```
 
-On start, vocab and weights load once. Then you get a loop:
+The last command exports the model weights to `weights/` and needs about 1.5 GB of disk space for the output.
 
-1. **prompt** — generation prompt (empty line quits)
-2. **num tokens** — how many new tokens to sample
-
-Defaults: temperature `0.8`, top-k `40`.
-
-## Notes
-
-- Weight files under `weights/*.txt` are large (~1.4GB) and ignored by git; regenerate them locally with `modelLoader/main.py`.
-- Paths in the C++ loader are relative to `inference/` (`../weights/...`).
+If the compiler reports an SDK architecture error on macOS, add `-isysroot` with the path to a compatible SDK. This Mac uses `/Library/Developer/CommandLineTools/SDKs/MacOSX15.4.sdk`.
